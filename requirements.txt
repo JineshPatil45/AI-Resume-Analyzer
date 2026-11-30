@@ -1,0 +1,20 @@
+# Phase 1: Core Backend & Testing
+fastapi>=0.115.0,<1.0.0
+uvicorn>=0.32.0,<1.0.0
+pydantic>=2.9.0,<3.0.0
+pydantic-settings>=2.6.0,<3.0.0
+python-dotenv>=1.0.1,<2.0.0
+pytest>=8.3.0,<9.0.0
+httpx>=0.27.0,<1.0.0
+
+# Phase 2: Resume Parsing & File Uploads
+# Note: Using pure-Python pypdf instead of pymupdf because Windows Application Control blocks _mupdf.pyd
+pypdf>=5.0.0,<6.0.0
+python-docx>=1.1.0,<2.0.0
+python-multipart>=0.0.12,<1.0.0
+
+# Phase 4: Google Gemini Generative AI
+google-genai>=1.0.0,<2.0.0
+
+# Phase 7: Database & ORM
+sqlalchemy>=2.0.0,<3.0.0

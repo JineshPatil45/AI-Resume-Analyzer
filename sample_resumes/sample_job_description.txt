@@ -1,0 +1,14 @@
+Python Backend Developer
+
+We are looking for a Backend Developer to build and maintain scalable REST APIs and data-driven services.
+
+Required Skills:
+- Strong proficiency in Python and SQL
+- Hands-on experience building APIs with FastAPI (or similar Python frameworks)
+- Relational database experience with PostgreSQL
+- Containerization and deployment basics with Docker and AWS
+- Version control with Git and automated testing with pytest
+
+Qualifications:
+- B.Tech / B.E. or Bachelor's degree in Computer Science or related field
+- Internship or project experience building backend web services
