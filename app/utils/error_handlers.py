@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from app.services.ai_analyzer import (
     AIConfigurationError,
     AIProviderError,
+    AIProviderUnavailableError,
     AIResponseParseError,
 )
 from app.services.history_service import DatabaseOperationError
@@ -18,9 +19,13 @@ from app.utils.file_validator import (
 )
 
 
-def _error_response(status_code: int, detail: str) -> JSONResponse:
+def _error_response(
+    status_code: int,
+    detail: str,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
     """Create a consistent JSON error payload."""
-    return JSONResponse(status_code=status_code, content={"detail": detail})
+    return JSONResponse(status_code=status_code, content={"detail": detail}, headers=headers)
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -44,6 +49,14 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(AIConfigurationError)
     async def handle_ai_config_error(_: Request, exc: AIConfigurationError) -> JSONResponse:
         return _error_response(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc))
+
+    @app.exception_handler(AIProviderUnavailableError)
+    async def handle_ai_unavailable(_: Request, exc: AIProviderUnavailableError) -> JSONResponse:
+        return _error_response(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            str(exc),
+            headers={"Retry-After": "5"},
+        )
 
     @app.exception_handler(AIProviderError)
     @app.exception_handler(AIResponseParseError)

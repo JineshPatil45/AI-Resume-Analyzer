@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from app.schemas.nlp_schema import SkillComparisonResult
-from app.schemas.resume_schema import ResumeSections
 
 SYSTEM_INSTRUCTION = """You are an expert technical recruiter and resume evaluation assistant.
 Your task is to analyze a candidate's resume against a job description and return an accurate,
@@ -33,51 +32,24 @@ Rubric for category `score` (0-100):
 """
 
 
-DEFAULT_MAX_RESUME_CHARS = 30_000
-DEFAULT_MAX_JD_CHARS = 15_000
-
-
-def _truncate_text(text: str, max_chars: int, label: str) -> str:
-    """Safely cap very long inputs so prompts stay within model token budgets."""
-    cleaned = text.strip()
-    if len(cleaned) <= max_chars:
-        return cleaned
-    return f"{cleaned[:max_chars]}\n\n[... {label} truncated at {max_chars} characters ...]"
-
-
 def build_resume_analysis_prompt(
     resume_text: str,
     job_description: str,
     *,
     nlp_comparison: SkillComparisonResult | None = None,
-    resume_sections: ResumeSections | None = None,
-    max_resume_chars: int = DEFAULT_MAX_RESUME_CHARS,
-    max_jd_chars: int = DEFAULT_MAX_JD_CHARS,
 ) -> str:
     """Construct the user prompt combining resume text, optional NLP baseline, and JD."""
     parts: list[str] = [
         "Analyze the following candidate resume against the job description and produce the structured JSON output.",
         "",
         "<JOB_DESCRIPTION>",
-        _truncate_text(job_description, max_jd_chars, "job description"),
+        job_description.strip(),
         "</JOB_DESCRIPTION>",
         "",
         "<RESUME_TEXT>",
-        _truncate_text(resume_text, max_resume_chars, "resume"),
+        resume_text.strip(),
         "</RESUME_TEXT>",
     ]
-
-    if resume_sections is not None:
-        populated_sections = {
-            name: content
-            for name, content in resume_sections.model_dump().items()
-            if content and name != "personal_details"
-        }
-        if populated_sections:
-            parts.extend(["", "<DETECTED_RESUME_SECTIONS>"])
-            for section_name, section_text in populated_sections.items():
-                parts.append(f"[{section_name.upper()}]\n{section_text}")
-            parts.append("</DETECTED_RESUME_SECTIONS>")
 
     if nlp_comparison is not None:
         parts.extend(

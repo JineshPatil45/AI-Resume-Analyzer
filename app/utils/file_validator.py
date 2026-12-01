@@ -5,16 +5,13 @@ from pathlib import Path
 ALLOWED_EXTENSIONS: frozenset[str] = frozenset({".pdf", ".docx"})
 MAX_FILE_SIZE_BYTES: int = 5 * 1024 * 1024  # 5 MB
 
-_PDF_MAGIC = b"%PDF-"
-_ZIP_MAGIC = b"PK\x03\x04"
-
 
 class ResumeValidationError(Exception):
     """Base exception for invalid uploaded resume files."""
 
 
 class UnsupportedFileError(ResumeValidationError):
-    """Raised when the file extension or signature is not PDF or DOCX."""
+    """Raised when the file extension is not PDF or DOCX."""
 
 
 class FileTooLargeError(ResumeValidationError):
@@ -46,21 +43,12 @@ def validate_file_size(size_bytes: int, max_size_bytes: int = MAX_FILE_SIZE_BYTE
         raise FileTooLargeError(f"File size ({size_bytes} bytes) exceeds limit of {max_mb:.1f} MB.")
 
 
-def validate_magic_bytes(extension: str, content: bytes) -> None:
-    """Verify file header bytes match the declared extension to reject spoofed files."""
-    if extension == ".pdf" and not content.lstrip().startswith(_PDF_MAGIC):
-        raise UnsupportedFileError("File does not have a valid PDF signature.")
-    if extension == ".docx" and not content.startswith(_ZIP_MAGIC):
-        raise UnsupportedFileError("File does not have a valid DOCX archive signature.")
-
-
 def validate_resume_bytes(
     filename: str,
     content: bytes,
     max_size_bytes: int = MAX_FILE_SIZE_BYTES,
 ) -> str:
-    """Run extension, size, and magic-byte validation; return normalized file type (`pdf` or `docx`)."""
+    """Run extension and size validation; return normalized file type (`pdf` or `docx`)."""
     ext = validate_file_extension(filename)
     validate_file_size(len(content), max_size_bytes=max_size_bytes)
-    validate_magic_bytes(ext, content)
     return ext.lstrip(".")

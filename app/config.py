@@ -12,16 +12,14 @@ class Settings(BaseSettings):
     app_env: str = "development"
     debug: bool = True
 
-    # Phase 4: Google Gemini configuration
+    # Google Gemini configuration
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+    gemini_fallback_models: str = "gemini-2.5-flash-lite"
+    gemini_max_retries: int = 2
 
-    # Phase 7: Database configuration
+    # Database configuration
     database_url: str = "sqlite:///./resume_analyzer.db"
-    store_extracted_text: bool = True
-
-    # Comma-separated list of allowed CORS origins
-    cors_origins: str = "http://localhost:4200,http://localhost:8501"
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -31,9 +29,9 @@ class Settings(BaseSettings):
     )
 
     @property
-    def cors_origin_list(self) -> list[str]:
-        """Parse comma-separated CORS origins into a clean list."""
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+    def gemini_fallback_model_list(self) -> list[str]:
+        """Parse comma-separated fallback Gemini model names."""
+        return [m.strip() for m in self.gemini_fallback_models.split(",") if m.strip()]
 
 
 @lru_cache

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+import time
 from typing import Any, Protocol
 
 from google import genai
@@ -16,6 +18,8 @@ from app.schemas.resume_schema import ResumeSections
 from app.services.nlp_processor import compare_resume_and_jd
 from app.utils.prompt_templates import SYSTEM_INSTRUCTION, build_resume_analysis_prompt
 
+_TRANSIENT_HTTP_CODES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
+
 
 class AIAnalyzerError(Exception):
     """Base exception for Generative AI analysis errors."""
@@ -25,8 +29,12 @@ class AIConfigurationError(AIAnalyzerError):
     """Raised when required AI provider configuration (such as API key) is missing."""
 
 
+class AIProviderUnavailableError(AIAnalyzerError):
+    """Raised when Gemini is temporarily unavailable or rate-limited (503 / 429)."""
+
+
 class AIProviderError(AIAnalyzerError):
-    """Raised when the upstream AI provider fails, times out, or rejects the request."""
+    """Raised when the upstream AI provider fails or rejects the request."""
 
 
 class AIResponseParseError(AIAnalyzerError):
@@ -48,14 +56,26 @@ class AIAnalyzer(Protocol):
         ...
 
 
+def _is_transient_api_error(exc: genai_errors.APIError) -> bool:
+    """Return True if the Gemini API error is a temporary capacity or rate-limit failure."""
+    code = getattr(exc, "code", None)
+    if code in _TRANSIENT_HTTP_CODES:
+        return True
+    message = str(exc).upper()
+    return "UNAVAILABLE" in message or "RESOURCE_EXHAUSTED" in message or "503" in message or "429" in message
+
+
 class GeminiAIAnalyzer:
-    """Google Gemini implementation using Structured Outputs (`AIAnalysisResult`)."""
+    """Google Gemini implementation with retries, fallback models, and Structured Outputs."""
 
     def __init__(
         self,
         api_key: str,
         model: str = "gemini-2.5-flash",
         *,
+        fallback_models: Sequence[str] = ("gemini-2.5-flash-lite",),
+        max_retries: int = 2,
+        retry_base_delay: float = 1.5,
         client: Any = None,
         temperature: float = 0.2,
     ) -> None:
@@ -64,8 +84,35 @@ class GeminiAIAnalyzer:
                 "GEMINI_API_KEY is missing. Add your Google Gemini API key to `.env`."
             )
         self.model = model
+        self.fallback_models = tuple(m for m in fallback_models if m and m != model)
+        self.max_retries = max(0, max_retries)
+        self.retry_base_delay = max(0.0, retry_base_delay)
         self.temperature = temperature
         self._client = client if client is not None else genai.Client(api_key=api_key.strip())
+
+    def _call_model_with_retries(
+        self,
+        model_name: str,
+        prompt: str,
+        config: types.GenerateContentConfig,
+    ) -> Any:
+        """Call a single Gemini model with exponential backoff on transient 503/429 errors."""
+        for attempt in range(self.max_retries + 1):
+            try:
+                return self._client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=config,
+                )
+            except genai_errors.APIError as exc:
+                if not _is_transient_api_error(exc):
+                    raise
+                if attempt < self.max_retries:
+                    delay = self.retry_base_delay * (2**attempt)
+                    if delay > 0:
+                        time.sleep(delay)
+                    continue
+                raise
 
     def analyze(
         self,
@@ -85,7 +132,6 @@ class GeminiAIAnalyzer:
             resume_text=resume_text,
             job_description=job_description,
             nlp_comparison=nlp_comparison,
-            resume_sections=resume_sections,
         )
 
         config = types.GenerateContentConfig(
@@ -95,18 +141,31 @@ class GeminiAIAnalyzer:
             temperature=self.temperature,
         )
 
-        try:
-            response = self._client.models.generate_content(
-                model=self.model,
-                contents=prompt,
-                config=config,
-            )
-        except genai_errors.APIError as exc:
-            raise AIProviderError(f"Gemini API error: {exc}") from exc
-        except Exception as exc:
-            raise AIProviderError(f"Unexpected error calling Gemini API: {exc}") from exc
+        candidate_models = (self.model, *self.fallback_models)
+        last_transient_error: genai_errors.APIError | None = None
 
-        return self._parse_response(response)
+        for idx, model_name in enumerate(candidate_models):
+            try:
+                response = self._call_model_with_retries(model_name, prompt, config)
+                return self._parse_response(response)
+            except genai_errors.APIError as exc:
+                if _is_transient_api_error(exc):
+                    last_transient_error = exc
+                    continue
+                # If a fallback model ID is unavailable/404 and we already saw a 503, try next fallback.
+                if idx > 0 and getattr(exc, "code", None) == 404 and last_transient_error is not None:
+                    continue
+                raise AIProviderError(f"Gemini API error: {exc}") from exc
+            except AIResponseParseError:
+                raise
+            except Exception as exc:
+                raise AIProviderError(f"Unexpected error calling Gemini API: {exc}") from exc
+
+        raise AIProviderUnavailableError(
+            f"Gemini is temporarily unavailable due to high demand after retrying "
+            f"{', '.join(candidate_models)}. Please try again in a few moments or set "
+            f"use_mock_ai=true for offline testing. Upstream error: {last_transient_error}"
+        ) from last_transient_error
 
     @staticmethod
     def _parse_response(response: Any) -> AIAnalysisResult:
@@ -234,6 +293,8 @@ def get_ai_analyzer(
         return GeminiAIAnalyzer(
             api_key=app_settings.gemini_api_key,
             model=app_settings.gemini_model,
+            fallback_models=app_settings.gemini_fallback_model_list,
+            max_retries=app_settings.gemini_max_retries,
         )
     if allow_mock:
         return MockAIAnalyzer()

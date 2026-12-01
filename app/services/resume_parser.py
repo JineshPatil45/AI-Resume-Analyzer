@@ -8,20 +8,11 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 import docx
-from docx.document import Document as DocxDocument
-from docx.oxml.table import CT_Tbl
-from docx.oxml.text.paragraph import CT_P
-from docx.table import Table
-from docx.text.paragraph import Paragraph
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
 from app.schemas.resume_schema import ParsedResume, ResumeSections
-from app.utils.file_validator import (
-    EmptyFileError,
-    UnsupportedFileError,
-    validate_resume_bytes,
-)
+from app.utils.file_validator import EmptyFileError, validate_resume_bytes
 
 
 class ResumeParsingError(Exception):
@@ -36,7 +27,6 @@ class EmptyResumeTextError(ResumeParsingError):
     """Raised when a valid file contains no extractable text (e.g., blank or scanned PDF)."""
 
 
-# Ordered section heading patterns matched against standalone lines.
 _SECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "personal_details",
@@ -94,58 +84,6 @@ def _normalize_text(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
 
 
-def _extract_table_lines(table: Table) -> list[str]:
-    """Extract table rows as pipe-separated lines while skipping duplicate merged cells."""
-    lines: list[str] = []
-    for row in table.rows:
-        seen_cells: set[int] = set()
-        cell_texts: list[str] = []
-        for cell in row.cells:
-            cell_id = id(cell._tc)
-            if cell_id in seen_cells:
-                continue
-            seen_cells.add(cell_id)
-            value = " ".join(part.strip() for part in cell.text.splitlines() if part.strip())
-            if value:
-                cell_texts.append(value)
-        if cell_texts:
-            lines.append(" | ".join(cell_texts))
-    return lines
-
-
-def _extract_docx_header_footer_lines(doc: DocxDocument) -> tuple[list[str], list[str]]:
-    """Collect unique non-empty lines from DOCX section headers and footers."""
-    header_lines: list[str] = []
-    footer_lines: list[str] = []
-    seen_header: set[str] = set()
-    seen_footer: set[str] = set()
-
-    for section in doc.sections:
-        for para in section.header.paragraphs:
-            text = para.text.strip()
-            if text and text not in seen_header:
-                seen_header.add(text)
-                header_lines.append(text)
-        for table in section.header.tables:
-            for line in _extract_table_lines(table):
-                if line not in seen_header:
-                    seen_header.add(line)
-                    header_lines.append(line)
-
-        for para in section.footer.paragraphs:
-            text = para.text.strip()
-            if text and text not in seen_footer:
-                seen_footer.add(text)
-                footer_lines.append(text)
-        for table in section.footer.tables:
-            for line in _extract_table_lines(table):
-                if line not in seen_footer:
-                    seen_footer.add(line)
-                    footer_lines.append(line)
-
-    return header_lines, footer_lines
-
-
 def _extract_pdf_from_bytes(content: bytes) -> tuple[str, int, list[str]]:
     """Extract normalized text, page count, and warnings from PDF bytes."""
     if not content:
@@ -200,7 +138,7 @@ def _extract_pdf_from_bytes(content: bytes) -> tuple[str, int, list[str]]:
 
 
 def _extract_docx_from_bytes(content: bytes) -> str:
-    """Extract normalized text from DOCX bytes, preserving body order, tables, and headers."""
+    """Extract normalized text from DOCX paragraphs."""
     if not content:
         raise EmptyFileError("Uploaded DOCX file is empty (0 bytes).")
 
@@ -209,56 +147,12 @@ def _extract_docx_from_bytes(content: bytes) -> str:
     except (BadZipFile, ValueError, KeyError, Exception) as exc:
         raise CorruptedFileError(f"Unable to open DOCX file: {exc}") from exc
 
-    header_lines, footer_lines = _extract_docx_header_footer_lines(doc)
-    body_lines: list[str] = []
-
-    for child in doc.element.body.iterchildren():
-        if isinstance(child, CT_P):
-            para = Paragraph(child, doc)
-            text = para.text.strip()
-            if text:
-                body_lines.append(text)
-        elif isinstance(child, CT_Tbl):
-            table = Table(child, doc)
-            body_lines.extend(_extract_table_lines(table))
-
-    all_lines = header_lines + body_lines + footer_lines
-    combined = _normalize_text("\n".join(all_lines))
+    paragraphs = [para.text.strip() for para in doc.paragraphs if para.text.strip()]
+    combined = _normalize_text("\n".join(paragraphs))
     if not combined:
         raise EmptyResumeTextError("No readable text found in DOCX document.")
 
     return combined
-
-
-def extract_text_from_pdf(file_path: str | Path) -> str:
-    """Read a PDF file from disk and return its extracted plain text."""
-    path = Path(file_path)
-    if not path.is_file():
-        raise FileNotFoundError(f"PDF file not found: {path}")
-    text, _, _ = _extract_pdf_from_bytes(path.read_bytes())
-    return text
-
-
-def extract_text_from_docx(file_path: str | Path) -> str:
-    """Read a DOCX file from disk and return its extracted plain text."""
-    path = Path(file_path)
-    if not path.is_file():
-        raise FileNotFoundError(f"DOCX file not found: {path}")
-    return _extract_docx_from_bytes(path.read_bytes())
-
-
-def extract_resume_text(file_path: str | Path) -> str:
-    """Extract plain text from either a PDF or DOCX resume file on disk."""
-    path = Path(file_path)
-    if not path.is_file():
-        raise FileNotFoundError(f"Resume file not found: {path}")
-
-    ext = path.suffix.lower()
-    if ext == ".pdf":
-        return extract_text_from_pdf(path)
-    if ext == ".docx":
-        return extract_text_from_docx(path)
-    raise UnsupportedFileError(f"Unsupported resume format '{ext or 'unknown'}'. Expected .pdf or .docx.")
 
 
 def _match_section_heading(line: str) -> str | None:
@@ -326,11 +220,3 @@ def parse_resume_bytes(filename: str, content: bytes) -> ParsedResume:
         word_count=len(raw_text.split()),
         warnings=warnings,
     )
-
-
-def parse_resume(file_path: str | Path) -> ParsedResume:
-    """Read a resume file from disk and return a structured `ParsedResume` object."""
-    path = Path(file_path)
-    if not path.is_file():
-        raise FileNotFoundError(f"Resume file not found: {path}")
-    return parse_resume_bytes(filename=path.name, content=path.read_bytes())

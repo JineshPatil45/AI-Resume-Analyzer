@@ -21,13 +21,12 @@ def create_resume_record(
     filename: str,
     file_type: str,
     extracted_text: str,
-    store_extracted_text: bool = True,
 ) -> ResumeRecord:
-    """Persist a resume record (omitting full text if privacy config disables storage)."""
+    """Persist a resume record to the database."""
     record = ResumeRecord(
         filename=filename,
         file_type=file_type,
-        extracted_text=extracted_text if store_extracted_text else "",
+        extracted_text=extracted_text,
     )
     try:
         db.add(record)
@@ -37,14 +36,6 @@ def create_resume_record(
     except SQLAlchemyError as exc:
         db.rollback()
         raise DatabaseOperationError(f"Failed to save resume record: {exc}") from exc
-
-
-def get_resume_record(db: Session, resume_id: int) -> ResumeRecord | None:
-    """Fetch a resume record by primary key."""
-    try:
-        return db.get(ResumeRecord, resume_id)
-    except SQLAlchemyError as exc:
-        raise DatabaseOperationError(f"Failed to fetch resume record: {exc}") from exc
 
 
 def create_analysis_record(

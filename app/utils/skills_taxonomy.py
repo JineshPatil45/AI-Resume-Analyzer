@@ -95,13 +95,4 @@ SKILLS_TAXONOMY: tuple[SkillDefinition, ...] = (
 )
 
 
-def build_technical_skills_dict() -> dict[str, list[str]]:
-    """Return canonical skills grouped by category."""
-    grouped: dict[str, list[str]] = {}
-    for entry in SKILLS_TAXONOMY:
-        grouped.setdefault(entry.category, []).append(entry.canonical)
-    return grouped
-
-
-TECHNICAL_SKILLS: dict[str, list[str]] = build_technical_skills_dict()
 SKILL_CATEGORY_MAP: dict[str, str] = {entry.canonical: entry.category for entry in SKILLS_TAXONOMY}

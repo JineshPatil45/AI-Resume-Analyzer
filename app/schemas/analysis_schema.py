@@ -1,42 +1,14 @@
-"""Pydantic schemas for Phase 6 & Phase 7 FastAPI analysis and history endpoints."""
+"""Pydantic schemas for FastAPI analysis and history endpoints."""
 
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.schemas.ai_schema import AIAnalysisResult
 from app.schemas.nlp_schema import SkillComparisonResult
 from app.schemas.resume_schema import ParsedResume
-from app.schemas.scoring_schema import ScoringResult, ScoringWeights
-
-
-class TextAnalysisRequest(BaseModel):
-    """JSON request body for analyzing raw resume text against a job description."""
-
-    resume_text: str = Field(min_length=1, description="Plain text content of the candidate resume.")
-    job_description: str = Field(min_length=1, description="Target job description text.")
-    weights: ScoringWeights | None = Field(
-        default=None,
-        description="Optional custom scoring weights (must sum to 1.0).",
-    )
-    use_mock_ai: bool = Field(
-        default=False,
-        description="Use deterministic offline MockAIAnalyzer instead of calling Gemini.",
-    )
-    save_result: bool = Field(
-        default=True,
-        description="Persist this analysis record to the database.",
-    )
-
-
-class StoredResumeAnalysisRequest(BaseModel):
-    """JSON request body for analyzing a previously uploaded resume by ID."""
-
-    job_description: str = Field(min_length=1, description="Target job description text.")
-    weights: ScoringWeights | None = None
-    use_mock_ai: bool = False
-    save_result: bool = True
+from app.schemas.scoring_schema import ScoringResult
 
 
 class AnalysisResponse(BaseModel):
